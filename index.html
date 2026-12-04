@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TEMPLATE EXODUS — Sandbox Psicológico</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body { margin:0; padding:0; overflow:hidden; background:#fff; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  #gameCanvas { display:block; position:absolute; top:0; left:0; cursor:grab; }
+  #gameCanvas.grabbing { cursor:grabbing; }
+  .scrollbar-thin::-webkit-scrollbar { width:6px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:3px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background:transparent; }
+  .fade-pulse { animation: fadePulse 0.6s ease-out; }
+  @keyframes fadePulse { 0% { opacity:1; transform:scale(1);} 100% { opacity:0; transform:scale(1.6);} }
+  .bar-fill { transition: width 0.25s ease-out, background-color 0.25s ease-out; }
+  #logPanel div.logline { animation: slideIn 0.25s ease-out; }
+  @keyframes slideIn { from { opacity:0; transform:translateY(6px);} to { opacity:1; transform:translateY(0);} }
+  select, input[type=text] { color:#0f172a; }
+</style>
+</head>
+<body class="text-slate-800">
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Overlay de efeitos de estímulo (pulsos +/-) -->
+<div id="fxLayer" class="absolute inset-0 pointer-events-none z-20"></div>
+
+<!-- Top bar -->
+<div class="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 py-2 bg-white/80 backdrop-blur border-b border-slate-200">
+  <div class="flex items-center gap-3">
+    <h1 class="font-semibold tracking-tight text-slate-900">TEMPLATE <span class="text-slate-400">EXODUS</span></h1>
+    <span id="dayNightLabel" class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">☀ Dia</span>
+    <span id="clockLabel" class="text-xs text-slate-400 font-mono">00:00</span>
+  </div>
+  <div class="flex items-center gap-2">
+    <button id="btnNewBeing" class="text-sm px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-700 transition">+ Novo Ser</button>
+    <button id="btnFreeCam" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 transition">Câmera Livre</button>
+    <button id="btnReset" class="text-sm px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition">Resetar Mundo</button>
+  </div>
+</div>
+
+<!-- Painel lateral direito: Inspetor Psicológico -->
+<aside id="inspector" class="absolute top-12 right-0 bottom-0 w-80 z-30 bg-white/90 backdrop-blur border-l border-slate-200 overflow-y-auto scrollbar-thin hidden">
+  <div class="p-4 space-y-4" id="inspectorContent"></div>
+</aside>
+
+<!-- Log narrativo inferior esquerdo -->
+<div id="logPanel" class="absolute bottom-0 left-0 z-30 w-[28rem] max-h-56 overflow-y-auto scrollbar-thin bg-slate-900/85 backdrop-blur text-xs text-slate-200 p-3 space-y-1 rounded-tr-xl font-mono"></div>
+
+<!-- Modal de criação de Ser -->
+<div id="createModal" class="hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center">
+  <div class="bg-white rounded-2xl shadow-xl p-6 w-96 space-y-4">
+    <h2 class="font-semibold text-lg text-slate-900">Criar novo Ser</h2>
+    <div>
+      <label class="text-xs text-slate-500">Nome</label>
+      <input id="inputName" type="text" class="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="Ex: Kael" />
+    </div>
+    <div>
+      <label class="text-xs text-slate-500">Missão de Vida</label>
+      <select id="inputLifeGoal" class="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm">
+        <option value="acumulador">O Acumulador</option>
+        <option value="pacificador">O Pacificador</option>
+        <option value="predador">O Predador</option>
+        <option value="arquiteto">O Arquiteto</option>
+        <option value="nomade">O Nômade</option>
+      </select>
+    </div>
+    <p class="text-xs text-slate-400">Cor HSL e crenças iniciais serão geradas automaticamente.</p>
+    <div class="flex justify-end gap-2 pt-2">
+      <button id="btnCancelCreate" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Cancelar</button>
+      <button id="btnConfirmCreate" class="text-sm px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-700">Criar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dica inicial -->
+<div id="hintBox" class="absolute bottom-3 right-3 z-30 text-xs text-slate-400 max-w-xs text-right">
+  Clique em um ser para focar a câmera e abrir o Inspetor Psicológico.
+</div>
+
+<script src="js/storage.js"></script>
+<script src="js/steering.js"></script>
+<script src="js/entity.js"></script>
+<script src="js/behavior.js"></script>
+<script src="js/world.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
