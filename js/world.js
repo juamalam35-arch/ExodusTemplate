@@ -1,22 +1,20 @@
 /**
  * world.js
- * Gerenciamento de comida, territórios/casas, colisões simples e ciclo dia/noite.
- * Spatial partitioning simplificado: usamos sempre distância ao quadrado (sem sqrt)
- * porque o elenco é pequeno (≤5 seres, ~20 comidas) — O(N²) aqui é barato o bastante.
+ * Gerenciamento de comida, territórios/casas e ciclo dia/noite.
  */
 
-const DAY_LENGTH = 90;   // segundos de dia
-const NIGHT_LENGTH = 38; // segundos de noite (≈30% do ciclo total)
+const DAY_LENGTH = 90;
+const NIGHT_LENGTH = 38;
 const MAX_FOOD = 22;
 const MAX_BEINGS = 5;
 
 class World {
   constructor() {
     this.beings = [];
-    this.food = [];      // {id, x, y}
-    this.houses = [];    // {ownerId, x, y, w, h, hue}
-    this.time = 0;       // segundos corridos no ciclo atual
-    this.cycle = 'day';  // 'day' | 'night'
+    this.food = [];
+    this.houses = [];
+    this.time = 0;
+    this.cycle = 'day';
     this.cycleElapsed = 0;
     this._foodIdCounter = 1;
     this.logEntries = [];
@@ -24,15 +22,13 @@ class World {
   }
 
   isNight() { return this.cycle === 'night'; }
-
   beingById(id) { return this.beings.find(b => b.id === id) || null; }
-
-  canAddBeing() { return this.beings.length < MAX_BEINGS; }
+  canAddBeing() { return this.beings.filter(b => b.alive).length < MAX_BEINGS; }
 
   addBeing(being) {
     if (!this.canAddBeing()) return false;
     this.beings.push(being);
-    this.log(`${being.name} (${LIFE_GOALS[being.lifeGoal].label}) nasceu no mundo.`, '#64748b');
+    this.log(`${being.name} (${LIFE_GOALS[being.lifeGoal].label}) nasceu no mundo.`, '#cbd5e1');
     return true;
   }
 
@@ -40,7 +36,7 @@ class World {
     const date = new Date();
     const ts = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
     this.logEntries.push({ ts, message, color });
-    if (this.logEntries.length > 200) this.logEntries.shift();
+    if (this.logEntries.length > 150) this.logEntries.shift();
     UI.pushLog(ts, message, color);
   }
 
@@ -71,30 +67,21 @@ class World {
     this.food = this.food.filter(f => f.id !== foodId);
   }
 
-  /** Cria uma casa/território demarcado para o ser, se ele ainda não tiver uma. */
   buildHouse(being) {
     if (being.home) return;
     const home = { ownerId: being.id, x: being.pos.x, y: being.pos.y, w: 90, h: 90, hue: being.color.h };
     this.houses.push(home);
     being.home = home;
-    this.log(`${being.name} construiu uma casa e demarcou território.`, being.color ? hslStr(being.color) : '#64748b');
+    this.log(`${being.name} construiu uma casa e demarcou território.`, hslStr(being.color));
   }
 
-  houseAt(pos) {
-    for (const h of this.houses) {
-      if (Math.abs(pos.x - h.x) < h.w / 2 && Math.abs(pos.y - h.y) < h.h / 2) return h;
-    }
-    return null;
-  }
-
-  /** Avança o ciclo dia/noite. Retorna true se houve transição de fase. */
   tickCycle(dt) {
     this.cycleElapsed += dt;
     const limit = this.cycle === 'day' ? DAY_LENGTH : NIGHT_LENGTH;
     if (this.cycleElapsed >= limit) {
       this.cycle = this.cycle === 'day' ? 'night' : 'day';
       this.cycleElapsed = 0;
-      this.log(this.cycle === 'night' ? 'A noite cai sobre o mundo.' : 'O sol nasce novamente.', '#f59e0b');
+      this.log(this.cycle === 'night' ? 'A noite cai sobre o mundo.' : 'O sol nasce novamente.', '#fbbf24');
       return true;
     }
     return false;
@@ -118,7 +105,7 @@ class World {
 
   static fromJSON(data) {
     const w = new World();
-    w.beings = data.beings.map(b => Being.fromJSON(b));
+    w.beings = (data.beings || []).map(b => Being.fromJSON(b));
     w.food = data.food || [];
     w.houses = data.houses || [];
     w.time = data.time || 0;

@@ -1,24 +1,19 @@
 /**
  * steering.js
- * Física 2D leve baseada em soma de vetores (sem Math.sqrt() nas checagens de distância).
- * Padrão: Steering Behaviors (Seek, Flee, Wander, Arrive).
+ * Física 2D leve baseada em soma de vetores (Steering Behaviors).
  */
 
 const Vec2 = {
   create(x = 0, y = 0) { return { x, y }; },
-
   add(a, b) { return { x: a.x + b.x, y: a.y + b.y }; },
   sub(a, b) { return { x: a.x - b.x, y: a.y - b.y }; },
   scale(a, s) { return { x: a.x * s, y: a.y * s }; },
 
-  // Distância ao quadrado — evita raiz quadrada em checagens de range.
   distSq(a, b) {
     const dx = a.x - b.x, dy = a.y - b.y;
     return dx * dx + dy * dy;
   },
 
-  // Raiz quadrada só é usada aqui, no único lugar onde realmente precisamos
-  // do comprimento real do vetor (normalização para direção).
   length(v) { return Math.sqrt(v.x * v.x + v.y * v.y); },
 
   normalize(v) {
@@ -40,25 +35,16 @@ const Vec2 = {
 };
 
 const Steering = {
-  /**
-   * Seek: direciona a velocidade desejada em direção ao alvo.
-   */
   seek(pos, vel, target, maxSpeed) {
     const desired = Vec2.scale(Vec2.normalize(Vec2.sub(target, pos)), maxSpeed);
     return Vec2.sub(desired, vel);
   },
 
-  /**
-   * Flee: oposto do Seek — foge da ameaça.
-   */
   flee(pos, vel, threat, maxSpeed) {
     const desired = Vec2.scale(Vec2.normalize(Vec2.sub(pos, threat)), maxSpeed);
     return Vec2.sub(desired, vel);
   },
 
-  /**
-   * Arrive: como Seek, mas desacelera suavemente dentro de um raio de chegada.
-   */
   arrive(pos, vel, target, maxSpeed, slowRadiusSq = 2500) {
     const toTarget = Vec2.sub(target, pos);
     const dSq = toTarget.x * toTarget.x + toTarget.y * toTarget.y;
@@ -70,10 +56,6 @@ const Steering = {
     return Vec2.sub(desired, vel);
   },
 
-  /**
-   * Wander: ruído suave aplicado a um ângulo interno, gerando movimento orgânico
-   * sem precisar de alvo nem de trigonometria pesada por frame.
-   */
   wander(entity, maxSpeed) {
     entity._wanderAngle = (entity._wanderAngle ?? Math.random() * Math.PI * 2)
       + (Math.random() - 0.5) * 0.5;
@@ -84,9 +66,6 @@ const Steering = {
     return Vec2.sub(wanderForce, entity.vel);
   },
 
-  /**
-   * Aplica uma força de steering (aceleração) à velocidade e integra a posição.
-   */
   applyForce(entity, force, maxForce, maxSpeed, dt) {
     const steer = Vec2.limit(force, maxForce);
     entity.vel = Vec2.add(entity.vel, Vec2.scale(steer, dt));

@@ -1,7 +1,7 @@
 /**
  * entity.js
  * Classe Ser: status fisiológicos, missão de vida, crenças, memória de trauma por cor
- * e pesos probabilísticos de ação (moldados por reforço/punição).
+ * e pesos probabilísticos de ação.
  */
 
 const LIFE_GOALS = {
@@ -31,7 +31,6 @@ class Being {
     this.vel = Vec2.create(0, 0);
     this.size = 22;
 
-    // Crenças padrão (0.0 a 1.0)
     this.beliefs = {
       trust: round2(0.3 + Math.random() * 0.4),
       aggression: round2(0.1 + Math.random() * 0.4),
@@ -39,27 +38,20 @@ class Being {
       curiosity: round2(0.3 + Math.random() * 0.5)
     };
 
-    // Status
     this.stats = {
       hp: 100, hunger: 30, energy: 100, stress: 10, dopamine: 50
     };
 
-    // Pesos base de ação — moldáveis por reforço/punição/imitação.
     this.actionWeights = {};
     ACTIONS.forEach(a => this.actionWeights[a] = 1 / ACTIONS.length);
     const bonus = LIFE_GOALS[this.lifeGoal]?.bonus || {};
     Object.entries(bonus).forEach(([k, v]) => this.actionWeights[k] += v);
     normalizeWeights(this.actionWeights);
 
-    // Memória Associativa de Cores (trauma por matiz). Map<hueBucket, intensidade 0..1>
     this.hueTrauma = {};
-
-    // Matriz de relacionamento (preenchida dinamicamente por id de outro ser)
     this.relationships = {};
-
-    // Inventário e território
     this.inventory = { food: 0 };
-    this.home = null; // {x, y, w, h, color}
+    this.home = null;
 
     this.visionRadius = 220;
     this.currentAction = 'explore';
@@ -67,7 +59,7 @@ class Being {
     this.targetFoodId = null;
     this.targetEnemyId = null;
     this.actionTimer = 0;
-    this.lastStimulus = null; // 'positive' | 'negative' | null (para UI/fx)
+    this.lastStimulus = null;
     this.alive = true;
   }
 
@@ -81,7 +73,6 @@ class Being {
     this.relationships[otherId] = clamp(cur + delta, -100, 100);
   }
 
-  // Trauma é indexado por "balde" de matiz de 30 em 30 graus, como pede o GDD (±30°).
   hueBucket(hue) {
     return Math.floor(((hue % 360) + 360) % 360 / 30) * 30;
   }
@@ -102,7 +93,8 @@ class Being {
       pos: this.pos, vel: this.vel, beliefs: this.beliefs, stats: this.stats,
       actionWeights: this.actionWeights, hueTrauma: this.hueTrauma,
       relationships: this.relationships, inventory: this.inventory, home: this.home,
-      currentAction: this.currentAction, currentThought: this.currentThought
+      currentAction: this.currentAction, currentThought: this.currentThought,
+      alive: this.alive
     };
   }
 

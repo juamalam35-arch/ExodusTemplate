@@ -1,6 +1,6 @@
 /**
  * main.js
- * Game Loop (requestAnimationFrame), Ciclo Dia/Noite, Câmera e orquestração geral.
+ * Game Loop, Ciclo Dia/Noite, Câmera e Gestos Touch/Mouse.
  */
 
 const Main = {
@@ -9,7 +9,10 @@ const Main = {
   camera: { x: 0, y: 0, zoom: 1, mode: 'free', targetId: null },
   lastTs: 0,
   foodSpawnTimer: 0,
-  dragging: false, dragStart: null, camStart: null,
+  uiRefreshTimer: 0,
+  dragging: false, dragStart: null, camStart: null, didDrag: false,
+  pinchStartDist: 0, pinchStartZoom: 1,
+  keys: {},
 
   init() {
     this.canvas = document.getElementById('gameCanvas');
@@ -20,8 +23,8 @@ const Main = {
     UI.init();
     this.world = Storage.load() || new World();
     if (this.world.beings.length === 0) {
-      // Semeia o mundo com um ser inicial para não começar vazio.
-      this.world.addBeing(new Being({ name: 'Rex', lifeGoal: 'predador', x: 0, y: 0, hue: 10 }));
+      this.world.addBeing(new Being({ name: 'Rex', lifeGoal: 'predador', x: -60, y: 0, hue: 10 }));
+      this.world.addBeing(new Being({ name: 'Lyra', lifeGoal: 'pacificador', x: 70, y: 20, hue: 205 }));
     }
 
     this.bindUI();
@@ -30,31 +33,146 @@ const Main = {
   },
 
   resize() {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = window.innerWidth * dpr;
+    this.canvas.height = window.innerHeight * dpr;
+    this.canvas.style.width = `${window.innerWidth}px`;
+    this.canvas.style.height = `${window.innerHeight}px`;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   },
 
   bindUI() {
     document.getElementById('btnNewBeing').onclick = () => this.openCreateModal();
+    document.getElementById('btnNewBeingMobile').onclick = () => this.openCreateModal();
     document.getElementById('btnCancelCreate').onclick = () => this.closeCreateModal();
+    document.getElementById('btnCloseCreate').onclick = () => this.closeCreateModal();
     document.getElementById('btnConfirmCreate').onclick = () => this.confirmCreate();
     document.getElementById('btnFreeCam').onclick = () => this.setFreeCam();
+    document.getElementById('btnFreeCamMobile').onclick = () => { this.setFreeCam(); closeMenu(); };
     document.getElementById('btnReset').onclick = () => this.resetWorld();
+    document.getElementById('btnResetMobile').onclick = () => { this.resetWorld(); closeMenu(); };
+    document.getElementById('btnTutorial').onclick = () => UI.openTutorial();
+    document.getElementById('btnTutorialMobile').onclick = () => { UI.openTutorial(); closeMenu(); };
 
-    this.canvas.addEventListener('mousedown', e => this.onMouseDown(e));
-    window.addEventListener('mousemove', e => this.onMouseMove(e));
-    window.addEventListener('mouseup', () => this.onMouseUp());
-    this.canvas.addEventListener('wheel', e => this.onWheel(e), { passive: false });
-    this.canvas.addEventListener('click', e => this.onClick(e));
+    const menuDropdown = document.getElementById('mobileMenuDropdown');
+    const closeMenu = () => menuDropdown.classList.add('hidden');
+    document.getElementById('btnMobileMenu').onclick = (e) => {
+      e.stopPropagation();
+      menuDropdown.classList.toggle('hidden');
+    };
+    window.addEventListener('click', (e) => {
+      if (!menuDropdown.contains(e.target) && e.target.id !== 'btnMobileMenu') closeMenu();
+    });
 
-    window.addEventListener('keydown', e => this.keys = { ...this.keys, [e.key.toLowerCase()]: true });
-    window.addEventListener('keyup', e => this.keys = { ...this.keys, [e.key.toLowerCase()]: false });
-    this.keys = {};
+    document.getElementById('btnZoomIn').onclick = () => { this.camera.zoom = clamp(this.camera.zoom * 1.2, 0.35, 2.4); };
+    document.getElementById('btnZoomOut').onclick = () => { this.camera.zoom = clamp(this.camera.zoom / 1.2, 0.35, 2.4); };
+    document.getElementById('btnCenterCam').onclick = () => { this.setFreeCam(); this.camera.x = 0; this.camera.y = 0; };
+
+    // Mouse
+    this.canvas.addEventListener('mousedown', e => {
+      this.dragging = true;
+      this.didDrag = false;
+      this.canvas.classList.add('grabbing');
+      this.dragStart = { x: e.clientX, y: e.clientY };
+      this.camStart = { x: this.camera.x, y: this.camera.y };
+    });
+    window.addEventListener('mousemove', e => {
+      if (!this.dragging) return;
+      const dist = Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y);
+      if (dist > 6) {
+        this.didDrag = true;
+        this.camera.mode = 'free';
+        this.camera.targetId = null;
+      }
+      this.camera.x = this.camStart.x - (e.clientX - this.dragStart.x) / this.camera.zoom;
+      this.camera.y = this.camStart.y - (e.clientY - this.dragStart.y) / this.camera.zoom;
+    });
+    window.addEventListener('mouseup', () => {
+      this.dragging = false;
+      this.canvas.classList.remove('grabbing');
+    });
+    this.canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const delta = -e.deltaY * 0.001;
+      this.camera.zoom = clamp(this.camera.zoom * (1 + delta), 0.35, 2.4);
+    }, { passive: false });
+    this.canvas.addEventListener('click', e => {
+      if (this.didDrag) return;
+      this.selectAtScreen(e.clientX, e.clientY);
+    });
+
+    // Touch (1-finger pan + tap, 2-finger pinch zoom)
+    this.canvas.addEventListener('touchstart', e => {
+      if (e.touches.length === 1) {
+        this.dragging = true;
+        this.didDrag = false;
+        this.dragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        this.camStart = { x: this.camera.x, y: this.camera.y };
+      } else if (e.touches.length === 2) {
+        this.dragging = false;
+        this.didDrag = true;
+        this.pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        this.pinchStartZoom = this.camera.zoom;
+      }
+    }, { passive: false });
+
+    this.canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      if (e.touches.length === 1 && this.dragging) {
+        const tx = e.touches[0].clientX, ty = e.touches[0].clientY;
+        if (Math.hypot(tx - this.dragStart.x, ty - this.dragStart.y) > 8) {
+          this.didDrag = true;
+          this.camera.mode = 'free';
+          this.camera.targetId = null;
+        }
+        this.camera.x = this.camStart.x - (tx - this.dragStart.x) / this.camera.zoom;
+        this.camera.y = this.camStart.y - (ty - this.dragStart.y) / this.camera.zoom;
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (this.pinchStartDist > 0) {
+          this.camera.zoom = clamp(this.pinchStartZoom * (dist / this.pinchStartDist), 0.35, 2.4);
+        }
+      }
+    }, { passive: false });
+
+    this.canvas.addEventListener('touchend', e => {
+      if (e.touches.length === 0 && !this.didDrag && this.dragStart) {
+        this.selectAtScreen(this.dragStart.x, this.dragStart.y);
+      }
+      if (e.touches.length < 2) this.pinchStartDist = 0;
+      if (e.touches.length === 0) this.dragging = false;
+    });
+
+    window.addEventListener('keydown', e => { this.keys[e.key.toLowerCase()] = true; });
+    window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
+  },
+
+  selectAtScreen(sx, sy) {
+    const worldPt = this.screenToWorld(sx, sy);
+    const hitR = Math.max(36, 44 / this.camera.zoom);
+    let closest = null, closestDSq = hitR * hitR;
+    for (const b of this.world.beings) {
+      if (!b.alive) continue;
+      const dSq = Vec2.distSq(worldPt, b.pos);
+      if (dSq < closestDSq) { closestDSq = dSq; closest = b; }
+    }
+    if (closest) {
+      this.camera.mode = 'focus';
+      this.camera.targetId = closest.id;
+      UI.select(closest.id);
+      UI.renderInspector(closest, this.world);
+    }
   },
 
   openCreateModal() {
     if (!this.world.canAddBeing()) {
-      this.world.log('Limite de 5 seres atingido. Remova ou aguarde antes de criar outro.', '#dc2626');
+      this.world.log('Limite de 5 seres ativos atingido.', '#f87171');
       return;
     }
     document.getElementById('createModal').classList.remove('hidden');
@@ -64,7 +182,7 @@ const Main = {
   confirmCreate() {
     const name = document.getElementById('inputName').value.trim() || `Ser-${Date.now() % 1000}`;
     const lifeGoal = document.getElementById('inputLifeGoal').value;
-    const x = rand(-300, 300), y = rand(-200, 200);
+    const x = rand(-250, 250), y = rand(-180, 180);
     const being = new Being({ name, lifeGoal, x, y });
     this.world.addBeing(being);
     this.closeCreateModal();
@@ -79,102 +197,66 @@ const Main = {
 
   resetWorld() {
     Storage.reset();
+    Storage.clearTutorialSeen();
     this.world = new World();
-    this.world.addBeing(new Being({ name: 'Rex', lifeGoal: 'predador', x: 0, y: 0, hue: 10 }));
+    this.world.addBeing(new Being({ name: 'Rex', lifeGoal: 'predador', x: -60, y: 0, hue: 10 }));
+    this.world.addBeing(new Being({ name: 'Lyra', lifeGoal: 'pacificador', x: 70, y: 20, hue: 205 }));
     this.setFreeCam();
-    UI.logPanelEl.innerHTML = '';
-  },
-
-  // --- Câmera / input ---
-  onMouseDown(e) {
-    this.dragging = true;
-    this.canvas.classList.add('grabbing');
-    this.dragStart = { x: e.clientX, y: e.clientY };
-    this.camStart = { x: this.camera.x, y: this.camera.y };
-  },
-  onMouseMove(e) {
-    if (!this.dragging) return;
-    this.camera.mode = 'free';
-    this.camera.targetId = null;
-    const dx = (e.clientX - this.dragStart.x) / this.camera.zoom;
-    const dy = (e.clientY - this.dragStart.y) / this.camera.zoom;
-    this.camera.x = this.camStart.x - dx;
-    this.camera.y = this.camStart.y - dy;
-  },
-  onMouseUp() { this.dragging = false; this.canvas.classList.remove('grabbing'); },
-  onWheel(e) {
-    e.preventDefault();
-    const delta = -e.deltaY * 0.001;
-    this.camera.zoom = clamp(this.camera.zoom * (1 + delta), 0.35, 2.2);
-  },
-  onClick(e) {
-    const world = this.screenToWorld(e.clientX, e.clientY);
-    let closest = null, closestDSq = 40 * 40;
-    for (const b of this.world.beings) {
-      const dSq = Vec2.distSq(world, b.pos);
-      if (dSq < closestDSq) { closestDSq = dSq; closest = b; }
-    }
-    if (closest) {
-      this.camera.mode = 'focus';
-      this.camera.targetId = closest.id;
-      UI.select(closest.id);
-    }
+    UI.clearLogs();
+    UI.openTutorial();
   },
 
   screenToWorld(sx, sy) {
     return {
-      x: (sx - this.canvas.width / 2) / this.camera.zoom + this.camera.x,
-      y: (sy - this.canvas.height / 2) / this.camera.zoom + this.camera.y
+      x: (sx - window.innerWidth / 2) / this.camera.zoom + this.camera.x,
+      y: (sy - window.innerHeight / 2) / this.camera.zoom + this.camera.y
     };
   },
   worldToScreen(wx, wy) {
     return {
-      x: (wx - this.camera.x) * this.camera.zoom + this.canvas.width / 2,
-      y: (wy - this.camera.y) * this.camera.zoom + this.canvas.height / 2
+      x: (wx - this.camera.x) * this.camera.zoom + window.innerWidth / 2,
+      y: (wy - this.camera.y) * this.camera.zoom + window.innerHeight / 2
     };
   },
 
   updateCamera(dt) {
     const speed = 420 / this.camera.zoom;
     if (this.camera.mode === 'free') {
-      if (this.keys['w']) this.camera.y -= speed * dt;
-      if (this.keys['s']) this.camera.y += speed * dt;
-      if (this.keys['a']) this.camera.x -= speed * dt;
-      if (this.keys['d']) this.camera.x += speed * dt;
+      if (this.keys['w'] || this.keys['arrowup']) this.camera.y -= speed * dt;
+      if (this.keys['s'] || this.keys['arrowdown']) this.camera.y += speed * dt;
+      if (this.keys['a'] || this.keys['arrowleft']) this.camera.x -= speed * dt;
+      if (this.keys['d'] || this.keys['arrowright']) this.camera.x += speed * dt;
     } else if (this.camera.mode === 'focus') {
       const target = this.world.beingById(this.camera.targetId);
-      if (!target) { this.setFreeCam(); return; }
-      this.camera.x += (target.pos.x - this.camera.x) * Math.min(1, dt * 3);
-      this.camera.y += (target.pos.y - this.camera.y) * Math.min(1, dt * 3);
+      if (!target || !target.alive) { this.setFreeCam(); return; }
+      this.camera.x += (target.pos.x - this.camera.x) * Math.min(1, dt * 3.5);
+      this.camera.y += (target.pos.y - this.camera.y) * Math.min(1, dt * 3.5);
     }
   },
 
-  // --- Ações de reforço/punição vindas do Inspetor ---
   reinforceSelected() {
     const being = this.world.beingById(UI.selectedId);
-    if (!being) return;
+    if (!being || !being.alive) return;
     Behavior.reinforce(being, this.world);
-    const screenPos = this.worldToScreen(being.pos.x, being.pos.y);
-    UI.spawnFx(being.pos.x, being.pos.y, screenPos, true);
-    Storage.save(this.world);
-  },
-  punishSelected() {
-    const being = this.world.beingById(UI.selectedId);
-    if (!being) return;
-    Behavior.punish(being, this.world);
-    const screenPos = this.worldToScreen(being.pos.x, being.pos.y);
-    UI.spawnFx(being.pos.x, being.pos.y, screenPos, false);
+    UI.spawnFx(this.worldToScreen(being.pos.x, being.pos.y), true);
+    UI.renderInspector(being, this.world);
     Storage.save(this.world);
   },
 
-  // --- Loop principal ---
+  punishSelected() {
+    const being = this.world.beingById(UI.selectedId);
+    if (!being || !being.alive) return;
+    Behavior.punish(being, this.world);
+    UI.spawnFx(this.worldToScreen(being.pos.x, being.pos.y), false);
+    UI.renderInspector(being, this.world);
+    Storage.save(this.world);
+  },
+
   loop(ts) {
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000 || 0);
     this.lastTs = ts;
-
     this.update(dt);
     this.render();
-
     requestAnimationFrame(t => this.loop(t));
   },
 
@@ -191,21 +273,26 @@ const Main = {
 
     this.updateCamera(dt);
 
-    if (UI.selectedId) {
-      const b = world.beingById(UI.selectedId);
-      UI.renderInspector(b, world);
+    this.uiRefreshTimer += dt;
+    if (this.uiRefreshTimer >= 0.25) {
+      this.uiRefreshTimer = 0;
+      if (UI.selectedId) {
+        const b = world.beingById(UI.selectedId);
+        UI.renderInspector(b, world);
+      }
+      this.updateHud();
     }
-    this.updateHud();
   },
 
   updateHud() {
     const label = document.getElementById('dayNightLabel');
     const clock = document.getElementById('clockLabel');
+    const zoomPct = document.getElementById('zoomPct');
     const isNight = this.world.isNight();
     label.textContent = isNight ? '🌙 Noite' : '☀ Dia';
-    label.className = `text-xs px-2 py-0.5 rounded-full font-medium ${isNight ? 'bg-slate-700 text-slate-100' : 'bg-amber-100 text-amber-700'}`;
-    const pct = Math.round(this.world.cycleProgress() * 100);
-    clock.textContent = `${isNight ? 'Noite' : 'Dia'} ${pct}%`;
+    label.className = `text-xs font-medium whitespace-nowrap shrink-0 ${isNight ? 'text-slate-700' : 'text-amber-700'}`;
+    clock.textContent = `${Math.round(this.world.cycleProgress() * 100)}%`;
+    if (zoomPct) zoomPct.textContent = `${Math.round(this.camera.zoom * 100)}%`;
   },
 
   updateBeing(being, dt) {
@@ -213,20 +300,23 @@ const Main = {
     const world = this.world;
     const nightFactor = world.isNight() ? 2 : 1;
 
-    // --- Decaimento fisiológico ---
     being.stats.hunger = clamp(being.stats.hunger + 1.1 * nightFactor * dt, 0, 100);
     being.stats.energy = clamp(being.stats.energy - (world.isNight() ? 2.2 : 0.9) * dt, 0, 100);
     being.stats.stress = clamp(being.stats.stress + (being.home ? -0.4 : 0.3) * dt, 0, 100);
     if (being.stats.hunger >= 95) being.stats.hp = clamp(being.stats.hp - 1.5 * dt, 0, 100);
     if (!being.home && world.isNight()) being.stats.stress = clamp(being.stats.stress + 1.2 * dt, 0, 100);
 
-    // Regeneração acelerada em casa durante a noite
+    if (being.stats.hp <= 0) {
+      being.alive = false;
+      world.log(`${being.name} não resistiu e morreu.`, '#ef4444');
+      return;
+    }
+
     if (being.home && world.isNight()) {
       const inHouse = Math.abs(being.pos.x - being.home.x) < being.home.w && Math.abs(being.pos.y - being.home.y) < being.home.h;
       if (inHouse) being.stats.hp = clamp(being.stats.hp + 4 * dt, 0, 100);
     }
 
-    // --- Decisão de ação (reavalia periodicamente) ---
     being.actionTimer -= dt;
     if (being.actionTimer <= 0) {
       const utilities = Behavior.computeUtilities(being, world);
@@ -236,10 +326,8 @@ const Main = {
       being.targetEnemyId = null;
     }
 
-    // --- Execução vetorial da ação (steering) ---
     this.executeAction(being, dt);
 
-    // Mantém o ser dentro dos limites do mundo
     being.pos.x = clamp(being.pos.x, world.bounds.minX, world.bounds.maxX);
     being.pos.y = clamp(being.pos.y, world.bounds.minY, world.bounds.maxY);
   },
@@ -259,12 +347,10 @@ const Main = {
             being.inventory.food += Math.random() > 0.6 ? 1 : 0;
             world.log(`${being.name} comeu.`, hslStr(being.color));
           } else {
-            const f = Steering.arrive(being.pos, being.vel, food, maxSpeed);
-            Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+            Steering.applyForce(being, Steering.arrive(being.pos, being.vel, food, maxSpeed), maxForce, maxSpeed, dt);
           }
         } else {
-          const f = Steering.wander(being, maxSpeed * 0.6);
-          Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+          Steering.applyForce(being, Steering.wander(being, maxSpeed * 0.6), maxForce, maxSpeed, dt);
         }
         break;
       }
@@ -276,16 +362,14 @@ const Main = {
           if (dSq < 30 * 30) {
             enemy.stats.hp = clamp(enemy.stats.hp - 12 * dt * 4, 0, 100);
             enemy.stats.stress = clamp(enemy.stats.stress + 10 * dt * 4, 0, 100);
-            being.adjustRelationship(enemy.id, -3);
-            enemy.adjustRelationship(being.id, -5);
-            if (Math.random() < 0.02) world.log(`${being.name} atacou ${enemy.name}!`, '#b91c1c');
+            being.adjustRelationship(enemy.id, -3 * dt * 4);
+            enemy.adjustRelationship(being.id, -5 * dt * 4);
+            if (Math.random() < 0.02) world.log(`${being.name} atacou ${enemy.name}!`, '#f87171');
           } else {
-            const f = Steering.seek(being.pos, being.vel, enemy.pos, maxSpeed);
-            Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+            Steering.applyForce(being, Steering.seek(being.pos, being.vel, enemy.pos, maxSpeed), maxForce, maxSpeed, dt);
           }
         } else {
-          const f = Steering.wander(being, maxSpeed * 0.6);
-          Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+          Steering.applyForce(being, Steering.wander(being, maxSpeed * 0.6), maxForce, maxSpeed, dt);
         }
         break;
       }
@@ -298,26 +382,21 @@ const Main = {
             friend.adjustRelationship(being.id, 2 * dt);
             being.stats.stress = clamp(being.stats.stress - 3 * dt, 0, 100);
             if (being.inventory.food > 0 && Math.random() < 0.01) {
-              being.inventory.food--; friend.stats.hunger = clamp(friend.stats.hunger - 15, 0, 100);
-              world.log(`${being.name} compartilhou comida com ${friend.name}.`, '#0ea5e9');
+              being.inventory.food--;
+              friend.stats.hunger = clamp(friend.stats.hunger - 15, 0, 100);
+              world.log(`${being.name} compartilhou comida com ${friend.name}.`, '#38bdf8');
             }
           } else {
-            const f = Steering.seek(being.pos, being.vel, friend.pos, maxSpeed * 0.7);
-            Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+            Steering.applyForce(being, Steering.seek(being.pos, being.vel, friend.pos, maxSpeed * 0.7), maxForce, maxSpeed, dt);
           }
         } else {
-          const f = Steering.wander(being, maxSpeed * 0.5);
-          Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+          Steering.applyForce(being, Steering.wander(being, maxSpeed * 0.5), maxForce, maxSpeed, dt);
         }
         break;
       }
       case 'build': {
-        if (!being.home) {
-          world.buildHouse(being);
-        } else {
-          const f = Steering.arrive(being.pos, being.vel, being.home, maxSpeed);
-          Steering.applyForce(being, f, maxForce, maxSpeed, dt);
-        }
+        if (!being.home) world.buildHouse(being);
+        else Steering.applyForce(being, Steering.arrive(being.pos, being.vel, being.home, maxSpeed), maxForce, maxSpeed, dt);
         break;
       }
       case 'steal': {
@@ -327,22 +406,18 @@ const Main = {
           if (dSq < 50 * 50 && target.inventory.food > 0 && Math.random() < 0.02) {
             target.inventory.food--; being.inventory.food++;
             target.adjustRelationship(being.id, -15);
-            world.log(`${being.name} roubou comida de ${target.name}. ${target.name} ficou furioso!`, '#ca8a04');
+            world.log(`${being.name} roubou comida de ${target.name}.`, '#fbbf24');
           } else {
-            const f = Steering.seek(being.pos, being.vel, target.home, maxSpeed);
-            Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+            Steering.applyForce(being, Steering.seek(being.pos, being.vel, target.home, maxSpeed), maxForce, maxSpeed, dt);
           }
         } else {
-          const f = Steering.wander(being, maxSpeed * 0.6);
-          Steering.applyForce(being, f, maxForce, maxSpeed, dt);
+          Steering.applyForce(being, Steering.wander(being, maxSpeed * 0.6), maxForce, maxSpeed, dt);
         }
         break;
       }
-      case 'explore':
       default: {
         const threat = Behavior.nearestFearedBeing(being, this.world);
-        const f = threat ? Steering.flee(being.pos, being.vel, threat.pos, maxSpeed * 1.2)
-                          : Steering.wander(being, maxSpeed);
+        const f = threat ? Steering.flee(being.pos, being.vel, threat.pos, maxSpeed * 1.2) : Steering.wander(being, maxSpeed);
         Steering.applyForce(being, f, maxForce, maxSpeed, dt);
         break;
       }
@@ -360,20 +435,21 @@ const Main = {
     return best;
   },
 
-  // --- Renderização ---
   render() {
     const ctx = this.ctx, world = this.world;
-    const w = this.canvas.width, h = this.canvas.height;
-
-    // Fundo: branco de dia, cinza-ardósia escuro à noite (transição suave)
+    const w = window.innerWidth, h = window.innerHeight;
     const t = world.isNight() ? Math.min(1, world.cycleElapsed / 6) : Math.max(0, 1 - world.cycleElapsed / 6);
     const bg = lerpColor([255, 255, 255], [30, 41, 59], world.isNight() ? Math.min(1, t) : Math.min(1, 1 - t));
     ctx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.save();
+    // Limites do mundo
+    const tl = this.worldToScreen(world.bounds.minX, world.bounds.minY);
+    const br = this.worldToScreen(world.bounds.maxX, world.bounds.maxY);
+    ctx.strokeStyle = world.isNight() ? 'rgba(148,163,184,0.2)' : 'rgba(148,163,184,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
-    // Território/casas
     for (const house of world.houses) {
       const p = this.worldToScreen(house.x, house.y);
       ctx.fillStyle = `hsla(${house.hue}, 70%, 60%, 0.18)`;
@@ -384,7 +460,6 @@ const Main = {
       ctx.strokeRect(p.x - hw / 2, p.y - hh / 2, hw, hh);
     }
 
-    // Comida
     for (const f of world.food) {
       const p = this.worldToScreen(f.x, f.y);
       ctx.beginPath();
@@ -393,12 +468,9 @@ const Main = {
       ctx.fill();
     }
 
-    // Seres
     for (const being of world.beings) {
-      this.drawBeing(being, world.isNight());
+      if (being.alive) this.drawBeing(being, world.isNight());
     }
-
-    ctx.restore();
   },
 
   drawBeing(being, isNight) {
@@ -407,16 +479,14 @@ const Main = {
     const size = being.size * this.camera.zoom;
     const c = being.color;
 
-    // Raio de visão (sutil, só quando selecionado)
     if (UI.selectedId === being.id) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, being.visionRadius * this.camera.zoom, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(100,116,139,0.25)';
+      ctx.strokeStyle = isNight ? 'rgba(226,232,240,0.2)' : 'rgba(100,116,139,0.25)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
-    // Borda dinâmica: cor conforme estresse/dopamina
     let borderColor = '#1e293b';
     if (being.stats.stress > 65) borderColor = '#dc2626';
     else if (being.stats.dopamine > 70) borderColor = '#22c55e';
@@ -427,16 +497,19 @@ const Main = {
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = UI.selectedId === being.id ? 3 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(-size / 2, -size / 2, size, size, 4);
+    if (ctx.roundRect) {
+      ctx.roundRect(-size / 2, -size / 2, size, size, 4);
+    } else {
+      ctx.rect(-size / 2, -size / 2, size, size);
+    }
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Nome
     ctx.fillStyle = isNight ? '#e2e8f0' : '#334155';
-    ctx.font = `${11 * Math.max(0.8, this.camera.zoom)}px ui-sans-serif, sans-serif`;
+    ctx.font = `500 ${Math.round(11 * Math.max(0.85, this.camera.zoom))}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(being.name, p.x, p.y - size / 2 - 6);
+    ctx.fillText(being.name, p.x, p.y - size / 2 - 7);
   }
 };
 

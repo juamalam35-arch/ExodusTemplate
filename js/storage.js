@@ -1,11 +1,11 @@
 /**
  * storage.js
- * Gerenciamento de Cache (localStorage): salvar, carregar e resetar o estado do mundo.
- * Serialização em JSON leve, a cada 5s ou imediatamente após Reforçar/Punir.
+ * Gerenciamento de Cache (localStorage): salvar, carregar, tutorial e resetar.
  */
 
 const Storage = {
   KEY: 'template-exodus-save-v1',
+  TUTORIAL_KEY: 'template-exodus-tutorial-seen-v1',
 
   save(world) {
     try {
@@ -32,7 +32,26 @@ const Storage = {
     localStorage.removeItem(Storage.KEY);
   },
 
-  /** Autosave periódico — chamado pelo loop principal a cada intervalo fixo. */
+  hasSeenTutorial() {
+    try {
+      return localStorage.getItem(Storage.TUTORIAL_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  },
+
+  markTutorialSeen() {
+    try {
+      localStorage.setItem(Storage.TUTORIAL_KEY, '1');
+    } catch (e) {}
+  },
+
+  clearTutorialSeen() {
+    try {
+      localStorage.removeItem(Storage.TUTORIAL_KEY);
+    } catch (e) {}
+  },
+
   startAutosave(getWorld, intervalMs = 5000) {
     setInterval(() => Storage.save(getWorld()), intervalMs);
   }
